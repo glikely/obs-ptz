@@ -776,8 +776,11 @@ class ViscaCameraLogic:
             print("[visca] malformed", dg.hex(), dg[0])
             return
 
-        if dg[1] == 0x09 and len(self.state.visca_inquiries) < INQUIRY_LOG_MAX:
-            self.state.visca_inquiries.append(dg.hex())
+        if dg[1] == 0x09:
+            counts = self.state.visca_inquiry_counts
+            counts[dg.hex()] = counts.get(dg.hex(), 0) + 1
+            if len(self.state.visca_inquiries) < INQUIRY_LOG_MAX:
+                self.state.visca_inquiries.append(dg.hex())
 
         if ((not self.block_inquiries and dg[1:4] == b'\x09\x7e\x7e') or
                 (not self.version_inquiry and dg[1:4] == b'\x09\x00\x02')):

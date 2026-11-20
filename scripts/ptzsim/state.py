@@ -88,6 +88,9 @@ class PTZState:
         # first. Only the first INQUIRY_LOG_MAX, as a camera is asked
         # forever.
         self.visca_inquiries = []
+        # How many times each VISCA inquiry has been received, by its hex,
+        # however long the camera runs: to see what is asked again
+        self.visca_inquiry_counts = {}
         # Where each axis is heading after an absolute move, and how fast
         # it gets there in normalized units per second (0: it jumps)
         self.move_rate = 0.0
