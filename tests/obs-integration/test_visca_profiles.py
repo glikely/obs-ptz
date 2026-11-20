@@ -21,7 +21,7 @@ import urllib.request
 import pytest
 from obsws import ObsWebSocketError
 
-from conftest import REPO_ROOT, free_port, output_log, wait_for_port
+from conftest import REPO_ROOT, free_port, free_udp_port, output_log, wait_for_port
 
 FILTER_KIND = "ca.secretlab.obs-ptz.visca"
 
@@ -36,23 +36,31 @@ class Sim:
     `flags`, another camera"""
 
     def __init__(self, model="0109:2020", flags=("--visca-no-block-inquiries", "--visca-no-green-tally"),
-                 dvip=False):
+                 dvip=False, udp=False):
         # with `dvip`, Datavideo's DVIP is on the TCP port instead
+        # with `udp`, VISCA-over-IP is on udp_port, and there is no TCP
+        self.udp_port = free_udp_port() if udp else None
         self.tcp_port = free_port()
         self.debug_port = free_port()
+        if udp:
+            link = ("--visca-udp-port", str(self.udp_port), "--no-visca-tcp")
+        elif dvip:
+            link = ("--visca-dvip-port", str(self.tcp_port), "--no-visca-tcp", "--no-visca-udp")
+        else:
+            link = ("--visca-tcp-port", str(self.tcp_port), "--no-visca-udp")
         cmd = [
             sys.executable, "-m", "ptzsim",
             "--host", "127.0.0.1",
-            *(("--visca-dvip-port", str(self.tcp_port), "--no-visca-tcp") if dvip else
-              ("--visca-tcp-port", str(self.tcp_port))),
+            *link,
             "--visca-model", model, *flags,
-            "--no-visca-udp", "--no-visca-serial", "--no-onvif", "--no-pelco",
+            "--no-visca-serial", "--no-onvif", "--no-pelco",
             "--debug-http-port", str(self.debug_port),
         ]
         with output_log("ptzsim-p100") as out:
             self.proc = subprocess.Popen(cmd, cwd=REPO_ROOT / "scripts", stdout=out, stderr=subprocess.STDOUT)
         wait_for_port("127.0.0.1", self.debug_port, timeout=15)
-        wait_for_port("127.0.0.1", self.tcp_port, timeout=15)
+        if not udp:
+            wait_for_port("127.0.0.1", self.tcp_port, timeout=15)
 
     def stop(self):
         self.proc.terminate()
@@ -100,7 +108,9 @@ def camera(request, world, tmp_path, sim_args=None, read=READ, **settings):
         "sourceName": source,
         "filterName": "PTZ",
         "filterKind": FILTER_KIND,
-        "filterSettings": {"type": "visca-over-tcp", "host": "127.0.0.1", "tcp_port": sim.tcp_port, **settings},
+        "filterSettings": {**({"type": "visca-over-ip", "udp_port": sim.udp_port} if sim.udp_port else
+                              {"type": "visca-over-tcp", "tcp_port": sim.tcp_port}),
+                           "host": "127.0.0.1", **settings},
     })
     device_name = world.wait_for_device_by_name(
         source, tmp_path / "device.json", lambda r: r["found"] and r["bound"])["uuid"]

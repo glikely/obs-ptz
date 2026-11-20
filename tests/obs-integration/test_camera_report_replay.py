@@ -85,8 +85,11 @@ def test_the_plugin_asks_a_reported_camera_only_for_what_it_has(request, obs_wor
     set for gets the generic one,
     which finds out what the camera doesn't have by asking."""
     made = json.loads(Path(path).read_text())
+    # over the link it was made over: a camera can answer with 0xff in a reply,
+    # which only VISCA-over-IP's framing carries
     sim, state, device_name = camera(request, obs_world, tmp_path, read={"model_id"},
-                                   sim_args={"flags": ("--visca-report", str(path))})
+                                   sim_args={"flags": ("--visca-report", str(path)),
+                                             "udp": made.get("type") == "visca-over-ip"})
     if state.get("model_name") is None or made.get("command_set") == "generic":
         pytest.skip("the plugin has no command set for it")
     # from the first request: one the camera doesn't have is asked once,
