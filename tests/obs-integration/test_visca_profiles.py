@@ -13,6 +13,7 @@ flags for each, and counts the requests it answers with a syntax error.
 
 import itertools
 import json
+import socket
 import subprocess
 import sys
 import time
@@ -134,6 +135,25 @@ def test_the_setting_chooses_the_command_set(request, obs_world, tmp_path):
     sim, state, _ = camera(request, obs_world, tmp_path, visca_profile="generic")
     assert state["wb_mode"] is not None
     assert sim.syntax_errors() > 0
+
+
+def test_what_a_refused_block_inquiry_read_is_polled_the_next_way(request, obs_world, tmp_path):
+    """Every value the block inquiry a P100 refuses would have read is read
+    again on the poll, with its own inquiry, so what is changed on the camera
+    by something else (its remote, another controller) shows: not only the
+    one value the poll used to ask for on behalf of the whole block"""
+    sim, _, device_name = camera(request, obs_world, tmp_path, visca_profile="generic")
+    time.sleep(3)
+    # white balance indoor, exposure manual, R gain 0x90, all read with the
+    # camera control block inquiry, over a link of the camera's own
+    with socket.create_connection(("127.0.0.1", sim.tcp_port), timeout=2) as link:
+        for command in ("8101043501ff", "8101043903ff", "8101044300000900ff"):
+            link.sendall(bytes.fromhex(command))
+            time.sleep(0.1)
+    expected = {"wb_mode": 1, "ae_mode": 3, "r_gain": 0x90}
+    obs_world.wait_for_device_state(
+        device_name, tmp_path / "changed.json",
+        lambda r: all(r["state"].get(key) == value for key, value in expected.items()), timeout=20)
 
 
 def test_a_sony_is_asked_for_what_its_manual_has(request, obs_world, tmp_path):
