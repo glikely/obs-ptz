@@ -38,6 +38,19 @@ class DebugHandler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        if self.path == "/visca_udp/inquiry_latency" and quirks:
+            # {"seconds": s}: inquiries are answered after s from now on,
+            # as a camera that is slow to (a BirdDog P100 in standby)
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                quirks.inquiry_latency = float(json.loads(self.rfile.read(length))["seconds"])
+            except (ValueError, KeyError, TypeError):
+                self.send_response(400)
+                self.end_headers()
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path == "/visca/drop_tcp":
             # Closes every TCP link, as a camera that reboots does; the
             # camera keeps its state, moving or not
