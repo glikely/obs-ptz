@@ -97,3 +97,27 @@ def test_the_plugin_asks_a_reported_camera_only_for_what_it_has(request, obs_wor
     # inquiry a second
     time.sleep(12)
     assert sim.syntax_errors() == 0
+
+
+def test_a_reply_too_short_to_read_isnt_asked_for_again_at_once(request, obs_world, tmp_path):
+    """An OBSBOT Tail Air answers the iris inquiry with 90 50 00 00 ff, too
+    short for the iris. It used to be asked again as soon as it was
+    answered, as fast as the link went, and nothing else was read; now it
+    is taken as one the camera doesn't have"""
+    made = {
+        "report": "obs-ptz camera report", "format": 1, "protocol": "visca",
+        "camera": {"vendor_id": "0123", "model_id": "0009", "rom_version": "0001"},
+        "inquiries": [
+            {"inquiry": "81090002ff", "reply": "9050012300090001ff"},
+            {"inquiry": "81090400ff", "reply": "905002ff"},
+            {"inquiry": "81090447ff", "reply": "905000000000ff"},
+            {"inquiry": "8109044bff", "reply": "90500000ff"},
+        ],
+        "commands": [],
+    }
+    sim, state, device_name = camera(request, obs_world, tmp_path, sim_args=replaying(made, tmp_path),
+                                   read={"zoom_pos"})
+    time.sleep(5)
+    counts = sim.state()["visca_inquiry_counts"]
+    assert 0 < counts.get("8109044b", 0) <= 2, counts
+    assert counts.get("81090447", 0) >= 10, counts

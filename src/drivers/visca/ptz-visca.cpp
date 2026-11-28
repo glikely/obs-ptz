@@ -979,6 +979,16 @@ void PTZVisca::receive(const QByteArray &msg)
 			 * commands complete immediately. Only decode
 			 * response if the payload size is non-zero */
 			obs_data_t *rslt_props = active_cmd[0].value().decode(msg);
+			/* If the reply is malformed, ignore and log it */
+			bool unread = false;
+			for (const auto &field : active_cmd[0]->results)
+				unread |= !obs_data_has_user_value(rslt_props, field->name);
+			if (unread) {
+				ptz_info("reply %s to %s can't be read: taken as an inquiry the camera doesn't have",
+					 msg.toHex(':').data(), active_cmd[0]->cmd.toHex(':').data());
+				add_unsupported(active_cmd[0]->cmd);
+				obs_data_clear(rslt_props); /* discard invalid data */
+			}
 			/* What was read is what changed only where it differs from what was
 			 * known: a camera that is polled says the same again and again */
 			OBSDataAutoRelease differs = obs_data_create();
@@ -1000,6 +1010,10 @@ void PTZVisca::receive(const QByteArray &msg)
 			/* Data has been updated */
 			notifyStateChanged();
 			obs_data_release(rslt_props);
+		} else if (slot == 0 && active_cmd[0]->isInquiry() && !active_cmd[0]->results.isEmpty()) {
+			ptz_info("%s has nothing in it: taken as an inquiry the camera doesn't have",
+				 msg.toHex(':').data());
+			add_unsupported(active_cmd[0]->cmd);
 		}
 
 		{
@@ -1049,22 +1063,16 @@ void PTZVisca::receive(const QByteArray &msg)
 		}
 		/* This command failed, don't generate it again */
 		if (active_cmd[0].has_value()) {
-			for (auto rslt : active_cmd[0].value().results)
-				stale_state -= rslt->name;
+			if (!active_cmd[0]->isInquiry() || msg.size() <= 2 || msg[2] != VISCA_ERROR_SYNTAX) {
+				for (auto rslt : active_cmd[0].value().results)
+					stale_state -= rslt->name;
+			}
 			/* An inquiry the camera doesn't have: read what it
 			 * covers with the next inquiry for each, if there is one */
 			if (!active_cmd[0]->assumes.isEmpty() && msg.size() > 2 && msg[2] == VISCA_ERROR_SYNTAX)
 				add_unsupported(active_cmd[0]->cmd);
-			if (active_cmd[0]->isInquiry() && msg.size() > 2 && msg[2] == VISCA_ERROR_SYNTAX) {
-				const QByteArray unsupported = active_cmd[0]->cmd;
-				add_unsupported(unsupported);
-				for (const auto &control : profile->controls) {
-					for (const auto &read : control.reads) {
-						if (read.cmd == unsupported)
-							stale_state += control.key;
-					}
-				}
-			}
+			if (active_cmd[0]->isInquiry() && msg.size() > 2 && msg[2] == VISCA_ERROR_SYNTAX)
+				add_unsupported(active_cmd[0]->cmd);
 		}
 		ptz_debug_trace("rx error: %s", msg.toHex(':').data());
 		active_cmd[0] = std::nullopt;
