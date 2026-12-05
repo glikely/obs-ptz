@@ -60,6 +60,19 @@ class DebugHandler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        if self.path == "/visca/answer_late":
+            # {"seconds": s}: the next VISCA inquiry on a TCP link is
+            # answered s seconds late, and what comes after it waits for it
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                self.state.visca_answer_late = float(json.loads(self.rfile.read(length))["seconds"])
+            except (ValueError, KeyError, TypeError):
+                self.send_response(400)
+                self.end_headers()
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path != "/move_time":
             self.send_response(404)
             self.end_headers()
@@ -98,6 +111,7 @@ class DebugHandler(BaseHTTPRequestHandler):
             "visca_syntax_errors": self.state.visca_syntax_errors,
             "visca_inquiries": list(self.state.visca_inquiries),
             "visca_inquiry_counts": dict(self.state.visca_inquiry_counts),
+            "visca_requests_while_late": self.state.visca_requests_while_late,
             # Counters of the VISCA-over-IP server's Sony quirks, if it has any
             "visca_udp_quirks": getattr(self.state, "visca_udp_stats", None),
             "presets": {

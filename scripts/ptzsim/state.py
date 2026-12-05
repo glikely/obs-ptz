@@ -91,6 +91,11 @@ class PTZState:
         # How many times each VISCA inquiry has been received, by its hex,
         # however long the camera runs: to see what is asked again
         self.visca_inquiry_counts = {}
+        # How late, in seconds, the next VISCA inquiry on a TCP link is
+        # answered (0: as soon as it comes)
+        self.visca_answer_late = 0.0
+        # How many requests came in while an answer was owed: a client
+        self.visca_requests_while_late = 0
         # VISCA inquiries (hex, without the ff) not answered at all, until
         # when (time.monotonic())
         self.visca_ignore = {}

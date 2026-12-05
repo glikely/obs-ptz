@@ -890,7 +890,32 @@ class ViscaTcpConnection(asyncio.Protocol):
         self.framer.feed(data)
 
     def _on_datagram(self, dg):
-        for reply in self.logic.handle_datagram(dg):
+        loop = asyncio.get_running_loop()
+        state = self.logic.state
+        # A camera answers in order, so what comes after a late answer
+        # waits for it
+        if loop.time() < self._late_until:
+            state.visca_requests_while_late += 1
+        late = state.visca_answer_late
+        if late and len(dg) > 1 and dg[1] == 0x09:
+            state.visca_answer_late = 0
+            self._late_until = loop.time() + late
+        replies = self.logic.handle_datagram(dg)
+        if loop.time() < self._late_until:
+            if not self._queued:
+                self._queued = []
+                loop.call_at(self._late_until, self._flush)
+            self._queued += replies
+        else:
+            for reply in replies:
+                self._write(reply)
+
+    _late_until = 0.0
+    _queued = ()
+
+    def _flush(self):
+        queued, self._queued = self._queued, []
+        for reply in queued:
             self._write(reply)
 
     def _write(self, reply):
