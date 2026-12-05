@@ -91,6 +91,8 @@ class PTZState:
         # How many times each VISCA inquiry has been received, by its hex,
         # however long the camera runs: to see what is asked again
         self.visca_inquiry_counts = {}
+        # List of the TCP links. Used to test dropping all the VISCA TCP links
+        self.visca_tcp_links = set()
         # Where each axis is heading after an absolute move, and how fast
         # it gets there in normalized units per second (0: it jumps)
         self.move_rate = 0.0

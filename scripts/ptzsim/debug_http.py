@@ -37,6 +37,14 @@ class DebugHandler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        if self.path == "/visca/drop_tcp":
+            # Closes every TCP link, as a camera that reboots does; the
+            # camera keeps its state, moving or not
+            for transport in list(self.state.visca_tcp_links):
+                transport._loop.call_soon_threadsafe(transport.close)
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path != "/move_time":
             self.send_response(404)
             self.end_headers()

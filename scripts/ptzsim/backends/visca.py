@@ -872,6 +872,7 @@ class ViscaTcpConnection(asyncio.Protocol):
 
     def connection_made(self, transport):
         self.transport = transport
+        self.logic.state.visca_tcp_links.add(transport)
         print(f'[{self.name}] connection from', transport.get_extra_info('peername'))
         for reply in self.logic.hello():
             self._write(reply)
@@ -879,6 +880,7 @@ class ViscaTcpConnection(asyncio.Protocol):
             send_completions(self.logic, lambda _context, dg: self._write(dg)))
 
     def connection_lost(self, exc):
+        self.logic.state.visca_tcp_links.discard(self.transport)
         self._completions.cancel()
 
     def data_received(self, data):
@@ -889,7 +891,8 @@ class ViscaTcpConnection(asyncio.Protocol):
             self._write(reply)
 
     def _write(self, reply):
-        self.transport.write(dvip_frame(reply) if self.dvip else reply)
+        if not self.transport.is_closing():
+            self.transport.write(dvip_frame(reply) if self.dvip else reply)
 
 
 class ViscaTcpServer:
