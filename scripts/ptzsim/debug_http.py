@@ -12,6 +12,7 @@ after one that never closed them (see EmulatedSerialPort.release()).
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -42,6 +43,20 @@ class DebugHandler(BaseHTTPRequestHandler):
             # camera keeps its state, moving or not
             for transport in list(self.state.visca_tcp_links):
                 transport._loop.call_soon_threadsafe(transport.close)
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path == "/visca/ignore":
+            # {"inquiry": "81090612", "seconds": s}: that inquiry isn't
+            # answered at all for s seconds
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                body = json.loads(self.rfile.read(length))
+                self.state.visca_ignore[body["inquiry"]] = time.monotonic() + float(body["seconds"])
+            except (ValueError, KeyError, TypeError):
+                self.send_response(400)
+                self.end_headers()
+                return
             self.send_response(204)
             self.end_headers()
             return
