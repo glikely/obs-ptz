@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <QObject>
+#include <QHash>
 #include <QSet>
 #include <QTimer>
 #include <QElapsedTimer>
@@ -111,6 +112,13 @@ protected:
 	/* Inquiries, and commands for state that can't be read back, that the
 	 * camera answered with a syntax error: it doesn't have them */
 	QSet<QByteArray> unsupported_requests;
+	void add_unsupported(const QByteArray &cmd);
+	void clear_unsupported();
+	QHash<QString, const PTZInq *> read_with_cache; /* current name->inq mapping */
+	QStringList poll_list_cache;                    /* Current list of properties to poll */
+	bool read_plan_stale = true;                    /* Set 'true' when the poll cache needs updating */
+	void update_read_plan();
+	const PTZInq *read_with(const QString &key);
 	QList<PTZCmd> pending_cmds;
 	std::optional<PTZCmd> active_cmd[8];
 	/* Whether the camera has completed a move, which a BirdDog, that only
@@ -141,7 +149,7 @@ protected:
 	qint64 traffic_last[5] = {0, 0, 0, 0, 0};
 	void sample_traffic();
 	void poll_done();
-	QStringList inquiry_poll_list() const;
+	const QStringList &inquiry_poll_list();
 
 	QString visca_interface;
 	ViscaTransport *transport = nullptr;

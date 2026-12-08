@@ -229,7 +229,7 @@ void PTZVisca::update(OBSData cfg)
 
 	transport->update(cfg);
 	transport->setSourceHost(parentSourceHost());
-	unsupported_requests.clear();
+	clear_unsupported();
 }
 
 void PTZVisca::onParentHostChanged(const QString &host)
@@ -554,20 +554,59 @@ void PTZVisca::timeout()
 	}
 }
 
-/* One property for each of the command set's different inquiries, in the order
- * they are polled in. The reply to an inquiry marks all of the properties it
- * reads as up to date, so asking for one of them is asking for them all. */
-QStringList PTZVisca::inquiry_poll_list() const
+/* Flag the provided command as an unsupported inquiry */
+void PTZVisca::add_unsupported(const QByteArray &cmd)
 {
-	QStringList props;
+	unsupported_requests.insert(cmd);
+	read_plan_stale = true;
+}
+
+/* Clear the unsupported list so that all inquiries in the profile become reenabled */
+void PTZVisca::clear_unsupported()
+{
+	unsupported_requests.clear();
+	read_plan_stale = true;
+}
+
+/* Calculate the set of properties and inquiries used for polling. This updates
+ * read_with_cache and poll_list_cache to contain only supported inquiries */
+void PTZVisca::update_read_plan()
+{
+	read_with_cache.clear();
+	poll_list_cache.clear();
 	QSet<QByteArray> seen;
 	for (const auto &control : profile->controls) {
-		if (control.reads.isEmpty() || seen.contains(control.reads.first().cmd))
-			continue;
-		seen.insert(control.reads.first().cmd);
-		props += control.key;
+		/* Populate read_with_cache with property_name to inquiry mappings */
+		for (const auto &read : control.reads) {
+			if (!unsupported_requests.contains(read.cmd)) {
+				read_with_cache.insert(control.key, &read);
+				break;
+			}
+		}
+		/* Populate the poll_list cache of property names */
+		const PTZInq *read = read_with_cache.value(control.key);
+		if (read && !seen.contains(read->cmd)) {
+			seen.insert(read->cmd);
+			poll_list_cache += control.key;
+		}
 	}
-	return props;
+	read_plan_stale = false;
+}
+
+/* Returns the PTZInq to be used to retrieve the given property */
+const PTZInq *PTZVisca::read_with(const QString &key)
+{
+	if (read_plan_stale)
+		update_read_plan();
+	return read_with_cache.value(key, nullptr);
+}
+
+/* Return the list of properties that needs to be polled */
+const QStringList &PTZVisca::inquiry_poll_list()
+{
+	if (read_plan_stale)
+		update_read_plan();
+	return poll_list_cache;
 }
 
 /* The poll has been answered, and nothing is left to ask: record how it went
@@ -808,7 +847,7 @@ void PTZVisca::set_profile(std::shared_ptr<const ViscaProfile> new_profile)
 		return;
 	ptz_info("using the %s command set", QT_TO_UTF8(new_profile->id));
 	profile = new_profile;
-	unsupported_requests.clear();
+	clear_unsupported();
 	mark_all_stale();
 	featuresChanged();
 }
@@ -940,6 +979,16 @@ void PTZVisca::receive(const QByteArray &msg)
 			 * commands complete immediately. Only decode
 			 * response if the payload size is non-zero */
 			obs_data_t *rslt_props = active_cmd[0].value().decode(msg);
+			/* If the reply is malformed, ignore and log it */
+			bool unread = false;
+			for (const auto &field : active_cmd[0]->results)
+				unread |= !obs_data_has_user_value(rslt_props, field->name);
+			if (unread) {
+				ptz_info("reply %s to %s can't be read: taken as an inquiry the camera doesn't have",
+					 msg.toHex(':').data(), active_cmd[0]->cmd.toHex(':').data());
+				add_unsupported(active_cmd[0]->cmd);
+				obs_data_clear(rslt_props); /* discard invalid data */
+			}
 			/* What was read is what changed only where it differs from what was
 			 * known: a camera that is polled says the same again and again */
 			OBSDataAutoRelease differs = obs_data_create();
@@ -961,6 +1010,10 @@ void PTZVisca::receive(const QByteArray &msg)
 			/* Data has been updated */
 			notifyStateChanged();
 			obs_data_release(rslt_props);
+		} else if (slot == 0 && active_cmd[0]->isInquiry() && !active_cmd[0]->results.isEmpty()) {
+			ptz_info("%s has nothing in it: taken as an inquiry the camera doesn't have",
+				 msg.toHex(':').data());
+			add_unsupported(active_cmd[0]->cmd);
 		}
 
 		{
@@ -1010,22 +1063,16 @@ void PTZVisca::receive(const QByteArray &msg)
 		}
 		/* This command failed, don't generate it again */
 		if (active_cmd[0].has_value()) {
-			for (auto rslt : active_cmd[0].value().results)
-				stale_state -= rslt->name;
+			if (!active_cmd[0]->isInquiry() || msg.size() <= 2 || msg[2] != VISCA_ERROR_SYNTAX) {
+				for (auto rslt : active_cmd[0].value().results)
+					stale_state -= rslt->name;
+			}
 			/* An inquiry the camera doesn't have: read what it
 			 * covers with the next inquiry for each, if there is one */
 			if (!active_cmd[0]->assumes.isEmpty() && msg.size() > 2 && msg[2] == VISCA_ERROR_SYNTAX)
-				unsupported_requests.insert(active_cmd[0]->cmd);
-			if (active_cmd[0]->isInquiry() && msg.size() > 2 && msg[2] == VISCA_ERROR_SYNTAX) {
-				const QByteArray unsupported = active_cmd[0]->cmd;
-				unsupported_requests.insert(unsupported);
-				for (const auto &control : profile->controls) {
-					for (const auto &read : control.reads) {
-						if (read.cmd == unsupported)
-							stale_state += control.key;
-					}
-				}
-			}
+				add_unsupported(active_cmd[0]->cmd);
+			if (active_cmd[0]->isInquiry() && msg.size() > 2 && msg[2] == VISCA_ERROR_SYNTAX)
+				add_unsupported(active_cmd[0]->cmd);
 		}
 		ptz_debug_trace("rx error: %s", msg.toHex(':').data());
 		active_cmd[0] = std::nullopt;
@@ -1228,16 +1275,7 @@ void PTZVisca::send_pending()
 			if (stale_state.contains("vendor_id"))
 				stale.prepend("vendor_id");
 			for (const QString &prop : stale) {
-				const ViscaControl *control = profile->control(prop);
-				if (!control || control->reads.isEmpty())
-					continue;
-				const PTZInq *inq = nullptr;
-				for (const auto &read : control->reads) {
-					if (!unsupported_requests.contains(read.cmd)) {
-						inq = &read;
-						break;
-					}
-				}
+				const PTZInq *inq = read_with(prop);
 				if (!inq) {
 					/* Nothing to read it with */
 					stale_state -= prop;
