@@ -37,6 +37,9 @@ const PTZApiProc kDeviceProcs[] = {
 	{"ptz_preset_update", "void ptz_preset_update(string id, ptr changes)", PTZ_ACCESS_CONTROL},
 	{"ptz_preset_move", "void ptz_preset_move(string id, int index)", PTZ_ACCESS_CONTROL},
 	{"ptz_preset_refresh", "void ptz_preset_refresh()", PTZ_ACCESS_CONTROL},
+	{"ptz_get_properties", "ptr ptz_get_properties()", PTZ_ACCESS_NONE},
+	{"ptz_get_settings", "ptr ptz_get_settings()", PTZ_ACCESS_READ},
+	{"ptz_update_settings", "void ptz_update_settings(ptr settings)", PTZ_ACCESS_CONTROL},
 };
 
 const PTZApiSignal kDeviceSignals[] = {
@@ -48,6 +51,7 @@ const PTZApiSignal kDeviceSignals[] = {
 	{"ptz_preset_list_reset", "void ptz_preset_list_reset(ptr source)"},
 	{"ptz_preset_create_done", "void ptz_preset_create_done(ptr source, string request, string id)"},
 	{"ptz_preset_recalled", "void ptz_preset_recalled(ptr source, string id)"},
+	{"ptz_settings_changed", "void ptz_settings_changed(ptr source)"},
 };
 
 const PTZApiProc kDiscoveryProcs[] = {
