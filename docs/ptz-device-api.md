@@ -36,7 +36,7 @@ changes in the camera.
 
 ## API version
 
-This is version **0.11** of the PTZ API.
+This is version **0.12** of the PTZ API.
 The API is in a pre-release state, published as an RFC.
 It is subject to change at any time.
 Please provide feedback on the [API discussion
@@ -446,6 +446,10 @@ Its procs can be called from any thread (see
 
 Device configuration is managed the same way as any other source, via
 `save`, `update`, and `get_properties` in its `obs_source_info`.
+A device that is a regular source, whose settings are mostly not the device's,
+can say which are the device's with `ptz_get_properties`, `ptz_get_settings` and
+`ptz_update_settings`, and announce a change with `ptz_settings_changed`.
+A controller then shows and changes those instead of the source's.
 
 ## Finding devices
 
@@ -820,6 +824,40 @@ Announces `ptz_preset_order_changed`.
 Asks the camera for its presets again.
 Announces `ptz_preset_list_reset` once it has them.
 
+### `ptr ptz_get_properties()`
+
+Returns, as `return`, the properties of the settings that belong to the device,
+for a device that keeps settings of its own apart from those of its source:
+the ones a user can edit, with their types and ranges, and none of the
+source's.
+It is a new `obs_properties_t`, which the caller destroys with
+`obs_properties_destroy()`, and it is null while the device is off.
+A controller shows them in place of the source's, and gives the edits to
+`ptz_update_settings`.
+A device without this proc has the settings of its source, and a controller
+asks the source for them, with `obs_source_properties()`.
+It has no use outside OBS, as an `obs_properties_t` is not data.
+Access: none.
+
+### `ptr ptz_get_settings()`
+
+Returns, as `return`, the device's own settings, those that
+`ptz_get_properties` lists, with the value of each and a default for any that
+was never set.
+It is a new `obs_data_t`, which the caller releases with `obs_data_release()`,
+and it is null while the device is off.
+Access: read.
+
+### `void ptz_update_settings(ptr settings)`
+
+Changes some of the device's own settings.
+Reads `settings` (ptr, required): the keys to change, each with its new value.
+A key that is not one the device's `ptz_get_properties` lists is ignored, so a
+controller can give the whole of what it showed.
+The device keeps them where it likes, and a setting that is a [config
+key](#config-keys) is kept as one.
+Announces `ptz_settings_changed` when a setting has changed, and not before.
+
 ## Per-device signal_handler
 
 The device's own signal_handler: its source's, from
@@ -887,6 +925,17 @@ that is not 0, before it arrives, means it never does.
 The list changed more than the signals above say, as when the camera's presets
 were read again.
 A listener reads it again with `ptz_preset_get_list`.
+
+### `void ptz_settings_changed(ptr source)`
+
+A setting of the device's own has changed, whoever changed it: a controller with
+`ptz_update_settings`, or the user in the source's own properties.
+It is not sent for the source's other settings, nor when a setting is set to the
+value it had.
+A listener reads them again with `ptz_get_settings`.
+Only a device that has `ptz_get_properties` sends it: the settings of one
+without are its source's, and a change of them is the source's own `update`
+signal.
 
 ## State keys
 
@@ -1070,6 +1119,9 @@ A driver's connection settings (`host`, the ports, `serial_port`, `address`,
 ...) are config keys too, and what they are is the driver's to say.
 The source's properties, which `obs_source_properties()` gives, list the ones a
 user can edit, with their types and ranges.
+A device with its own `ptz_get_properties` says them instead, and has only its
+own settings in `ptz_get_settings`: its source has others that are no business
+of a controller.
 
 ## Triggers
 

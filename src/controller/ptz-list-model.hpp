@@ -50,6 +50,12 @@ private:
 		 * signal_handler are the device's, so they are asked for when needed,
 		 * from a strong reference, never kept: they go when the source does */
 		OBSWeakSource weakSource;
+		/* The device keeps settings of its own, which it gives with
+		 * ptz_get_properties, ptz_get_settings and ptz_update_settings, and
+		 * announces changing with ptz_settings_changed. Without them the
+		 * settings of the device are those of its source, as for a filter
+		 * that is a device. Found out once, when the device comes */
+		bool ownSettings = false;
 		QString name;
 		bool connected = false;
 		/* Whether the device's source is in the program scene, and in the

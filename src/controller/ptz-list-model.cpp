@@ -92,7 +92,8 @@ static void device_state_changed_cb(void *data, calldata_t *cd)
 }
 
 /**
- * device settings change callback-- connected to the source's "update" signal
+ * device settings change callback-- connected to the source's "update" signal,
+ * or to "ptz_settings_changed" for a device with settings of its own
  */
 static void device_settings_changed_cb(void *data, calldata_t *cd)
 {
@@ -791,12 +792,24 @@ QModelIndex PTZListModel::indexFromName(const QString &name) const
 	return QModelIndex();
 }
 
-/* The device's settings are its source's settings, with what each is by default */
+/* The device's settings are its own, if it has any (see ptz_get_settings), and
+ * otherwise its source's settings, with what each is by default */
 void PTZListModel::save(const QModelIndex &index, OBSData settings) const
 {
 	auto entry = entryAt(index);
 	if (!entry)
 		return;
+	if (entry->ownSettings) {
+		calldata_t cd = {};
+		if (callEntry(*entry, "ptz_get_settings", &cd)) {
+			/* A new reference, which is the caller's to release */
+			OBSDataAutoRelease own = static_cast<obs_data_t *>(calldata_ptr(&cd, "return"));
+			if (own)
+				obs_data_apply(settings, own);
+		}
+		calldata_free(&cd);
+		return;
+	}
 	OBSSourceAutoRelease source = obs_weak_source_get_source(entry->weakSource);
 	if (!source)
 		return;
@@ -822,6 +835,14 @@ void PTZListModel::update(const QModelIndex &index, OBSData settings)
 		return;
 	OBSDataAutoRelease changes = obs_data_create();
 	obs_data_apply(changes, settings);
+	if (entry->ownSettings) {
+		/* The device keeps them where it likes, and says ptz_settings_changed */
+		calldata_t cd = {};
+		calldata_set_ptr(&cd, "settings", changes.Get());
+		callEntry(*entry, "ptz_update_settings", &cd);
+		calldata_free(&cd);
+		return;
+	}
 	obs_source_update(source, changes);
 }
 
@@ -861,6 +882,16 @@ obs_properties_t *PTZListModel::getProperties(const QModelIndex &index) const
 	auto entry = entryAt(index);
 	if (!entry)
 		return obs_properties_create();
+	if (entry->ownSettings) {
+		/* The device says them, not its source: the source has others of its own */
+		calldata_t cd = {};
+		obs_properties_t *own = nullptr;
+		if (callEntry(*entry, "ptz_get_properties", &cd))
+			/* New, and the caller's to destroy */
+			own = static_cast<obs_properties_t *>(calldata_ptr(&cd, "return"));
+		calldata_free(&cd);
+		return own ? own : obs_properties_create();
+	}
 	/* The device's source says them, as OBS asks any source */
 	OBSSourceAutoRelease source = obs_weak_source_get_source(entry->weakSource);
 	obs_properties_t *props = source ? obs_source_properties(source) : nullptr;
@@ -934,6 +965,18 @@ void PTZListModel::deviceCreated(OBSWeakSource weakSource)
 	/* Kept, since once the source is destroyed there is no asking it */
 	entry.uuid = uuid;
 	entry.weakSource = weakSource;
+	/* A device that answers ptz_get_properties has settings of its own. Its
+	 * properties are not wanted yet, and are let go */
+	{
+		calldata_t cd = {};
+		entry.ownSettings = callEntry(entry, "ptz_get_properties", &cd);
+		if (entry.ownSettings) {
+			auto props = static_cast<obs_properties_t *>(calldata_ptr(&cd, "return"));
+			if (props)
+				obs_properties_destroy(props);
+		}
+		calldata_free(&cd);
+	}
 	int row = rowForNewDevice(uuid);
 	devices.insert(row, entry);
 	rebuildRowIndex();
@@ -947,7 +990,11 @@ void PTZListModel::deviceCreated(OBSWeakSource weakSource)
 
 	signal_handler_connect(sh, "destroy", filter_destroy_cb, this);
 	signal_handler_connect(sh, "ptz_state_changed", device_state_changed_cb, this);
-	signal_handler_connect(sh, "update", device_settings_changed_cb, this);
+	/* A device with settings of its own says when they change: its source's
+	 * "update" is also its source's other settings, which are none of the
+	 * device's */
+	signal_handler_connect(sh, devices[row].ownSettings ? "ptz_settings_changed" : "update",
+			       device_settings_changed_cb, this);
 	for (const char *name : {"ptz_preset_added", "ptz_preset_removed", "ptz_preset_order_changed",
 				 "ptz_preset_changed", "ptz_preset_list_reset"})
 		signal_handler_connect(sh, name, preset_sync_cb, this);
