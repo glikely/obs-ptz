@@ -96,6 +96,11 @@ class PTZState:
         self.visca_answer_late = 0.0
         # How many requests came in while an answer was owed: a client
         self.visca_requests_while_late = 0
+        # ONVIF SetPreset ignores the PresetName, as many cameras do, which
+        # then name the preset themselves
+        self.onvif_ignore_preset_names = False
+        # How many times each ONVIF operation has been answered, by its name
+        self.onvif_request_counts = {}
         # VISCA inquiries (hex, without the ff) not answered at all, until
         # when (time.monotonic())
         self.visca_ignore = {}

@@ -1582,7 +1582,6 @@ void PTZControls::on_actionPresetImport_triggered(QString filename)
 	OBSDataAutoRelease list = presetList(index);
 	OBSDataAutoRelease have = obs_data_get_obj(list, "presets");
 	OBSDataAutoRelease stores = obs_data_get_obj(list, "stores");
-	bool namesOnCamera = obs_data_get_bool(list, "names_on_camera");
 	QStringList localIds, ids;
 	for (obs_data_item_t *item = obs_data_first(have); item; obs_data_item_next(&item)) {
 		QString id = QT_UTF8(obs_data_item_get_name(item));
@@ -1626,9 +1625,8 @@ void PTZControls::on_actionPresetImport_triggered(QString filename)
 			placed->append({QString(), OBSData(values)});
 			waiting->insert(request, placed->size() - 1);
 		} else if (ids.contains(id)) {
-			/* Only the presets the camera has: the file cannot make them. A name
-			 * is the camera's to keep, if it keeps them */
-			if (!namesOnCamera && !name.isEmpty()) {
+			/* Only the presets the camera has: the file cannot make them */
+			if (!name.isEmpty()) {
 				OBSDataAutoRelease changes = obs_data_create();
 				obs_data_set_string(changes, "name", QT_TO_UTF8(name));
 				call("ptz_preset_update", id,

@@ -184,6 +184,9 @@ protected:
 		QString name;
 		/* What the camera calls it, "" if it doesn't */
 		QString cameraName;
+		/* On a camera that keeps names, it didn't keep this one: the name is
+		 * shown rather than the camera's */
+		bool nameLocal = false;
 		/* File name (in ptz_thumbnail_dir()) of its thumbnail, or "" */
 		QString thumbnail;
 		/* A local preset's values: a recall applies the pan, tilt, zoom and
@@ -211,6 +214,10 @@ protected:
 	 * name. Kept as it is across update()s, which read the saved presets again */
 	QList<QPair<QString, QString>> m_cameraPresets;
 	bool m_cameraPresetsKnown = false;
+	/* The names sent to a camera that keeps names, by id, to see in the next
+	 * list it gives whether it kept them */
+	QHash<QString, QString> m_nameChecks;
+	void checkNames(const QList<QPair<QString, QString>> &presets);
 	/* Make the list again, from what is saved (a "presets" array) and what the
 	 * camera said */
 	void loadPresets(obs_data_array_t *saved, obs_data_array_t *order);
@@ -384,7 +391,9 @@ public:
 	virtual void cameraPresetSave(const QString &key);
 	virtual void cameraPresetRecall(const QString &key);
 	virtual void cameraPresetDelete(const QString &key);
-	/* For a camera that keeps names (CameraPresets::namesOnCamera) */
+	/* For a camera that keeps names (CameraPresets::namesOnCamera). A driver of one
+	 * gives setCameraPresets() what the camera has once it has set a name, on a
+	 * create or a rename, which says whether the camera kept it */
 	virtual void cameraPresetRename(const QString &key, const QString &name)
 	{
 		Q_UNUSED(key);

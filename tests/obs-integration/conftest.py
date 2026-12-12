@@ -605,6 +605,16 @@ class World:
         with urllib.request.urlopen(request, timeout=5):
             pass
 
+    def set_onvif_ignore_preset_names(self, ignore):
+        """Whether the shared ptzsim's ONVIF SetPreset ignores the PresetName
+        from now on, as many cameras do (False: it keeps it, as it starts)"""
+        url = self.debug_url.rsplit("/", 1)[0] + "/onvif/ignore_preset_names"
+        body = json.dumps({"ignore": ignore}).encode("utf-8")
+        request = urllib.request.Request(url, data=body, method="POST",
+                                         headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=5):
+            pass
+
     def wait_for_state(self, predicate, timeout=5, interval=0.1):
         deadline = time.time() + timeout
         last = None

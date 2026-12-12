@@ -136,6 +136,8 @@ class OnvifHandler(BaseHTTPRequestHandler):
         action, op = parse_soap_action(body)
         print(f"[onvif] {self.path} -> {op}")
         response = self.dispatch(op, body)
+        counts = self.backend.state.onvif_request_counts
+        counts[op] = counts.get(op, 0) + 1
         if response is None:
             response = soap_fault(f"Unsupported operation: {op}")
             code = 500
@@ -285,6 +287,8 @@ class OnvifHandler(BaseHTTPRequestHandler):
         if op == "SetPreset":
             token = first_text(body, "PresetToken") or ""
             name = first_text(body, "PresetName") or ""
+            if state.onvif_ignore_preset_names:
+                name = ""
             new_token = state.set_preset(token, name)
             return soap_envelope(
                 f"<tptz:SetPresetResponse><tptz:PresetToken>{new_token}</tptz:PresetToken>"

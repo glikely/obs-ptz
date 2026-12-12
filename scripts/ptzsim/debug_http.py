@@ -7,7 +7,8 @@ to /move_time changes how long the camera's moves take, for a test of what
 happens while one is under way, one to /visca_udp/hold_next_inquiry has a
 camera with --visca-udp-sony-quirks answer its next inquiry late, and one to
 /serial/release lets the emulated serial ports be opened again by a program
-after one that never closed them (see EmulatedSerialPort.release()).
+after one that never closed them (see EmulatedSerialPort.release()), and one
+to /onvif/ignore_preset_names has ONVIF SetPreset ignore the name it is given.
 """
 
 import json
@@ -73,6 +74,18 @@ class DebugHandler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        if self.path == "/onvif/ignore_preset_names":
+            # {"ignore": bool}: SetPreset ignores the PresetName from now on
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                self.state.onvif_ignore_preset_names = bool(json.loads(self.rfile.read(length))["ignore"])
+            except (ValueError, KeyError, TypeError):
+                self.send_response(400)
+                self.end_headers()
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path == "/visca/answer_late":
             # {"seconds": s}: the next VISCA inquiry on a TCP link is
             # answered s seconds late, and what comes after it waits for it
@@ -125,6 +138,7 @@ class DebugHandler(BaseHTTPRequestHandler):
             "visca_inquiries": list(self.state.visca_inquiries),
             "visca_inquiry_counts": dict(self.state.visca_inquiry_counts),
             "visca_requests_while_late": self.state.visca_requests_while_late,
+            "onvif_request_counts": dict(self.state.onvif_request_counts),
             # Counters of the VISCA-over-IP server's Sony quirks, if it has any
             "visca_udp_quirks": getattr(self.state, "visca_udp_stats", None),
             "presets": {

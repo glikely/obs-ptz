@@ -987,8 +987,13 @@ A camera can't change it, and a preset it adds goes last.
 It is kept in the device's settings.
 What the camera keeps of a preset, whether it has one and where it goes, is
 read from the camera and not saved.
-What the user adds to it, a name the camera can't keep and a thumbnail, is kept
-by the device, by `id`.
+What the user adds to it, a name and a thumbnail, is kept by the device, by
+`id`.
+On a camera that keeps names, the device reads what the camera has after it
+sends it a name, on a create or a rename. If the camera kept the name, the
+camera's name is shown from then on, so one changed on the camera shows. If
+not, as many ONVIF cameras that name a preset themselves don't, the device
+shows the name it kept.
 
 A local preset saves every value the device can, whenever it is saved: the
 `value_keys` of `ptz_preset_get_list`, which are these, and of which a camera
@@ -1063,7 +1068,7 @@ writes them and calls `obs_source_update()` to say so.
 | `pan_speed_max`, `tilt_speed_max`, `zoom_speed_max`, `focus_speed_max` | number | 1.0 | A cap on the speed a move asks for: a `ptz_move` speed above it is clamped to it, whichever way it points. 0.1 to 1.0. The `pantilt_speed_max` of an older version, one cap for both, becomes `pan_speed_max` and `tilt_speed_max` |
 | `pan_invert`, `tilt_invert`, `zoom_invert`, `focus_invert` | bool | false | Reverse the direction of the axis |
 | `tally_auto` | bool | true | Light the camera's tally lamps by itself, for a device with the `tally_light` feature: red while its source is in the program scene, green while it is in the preview scene (studio mode only) and not in the program scene. Turn it off for a camera whose tally something else drives. A device without the feature has the key and ignores it |
-| `presets` | array | empty | The presets the device keeps: each local preset in full, and for a camera's what the user added to it, an `id` with a `name` and `thumbnail`. Edit it with the `ptz_preset_*` procs rather than by writing it |
+| `presets` | array | empty | The presets the device keeps: each local preset in full, and for a camera's what the user added to it, an `id` with a `name` and `thumbnail`, and `name_local` true if the camera didn't keep the name. Edit it with the `ptz_preset_*` procs rather than by writing it |
 | `preset_order` | array | empty | The display order, as an `id` object for each preset. One that is left out goes last, and one that is not there is ignored |
 
 A driver's connection settings (`host`, the ports, `serial_port`, `address`,
