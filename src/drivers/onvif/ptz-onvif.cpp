@@ -451,15 +451,16 @@ void PTZOnvif::handleGetSystemDateAndTimeResponse(QDomNode node)
 
 void PTZOnvif::handleSetPresetResponse(QDomDocument &doc)
 {
-	if (!m_createInFlight)
-		return;
 	auto nl = doc.elementsByTagNameNS(nsOnvifPtz, "SetPresetResponse");
 	if (nl.isEmpty())
 		return;
-	auto tokenNodes = nl.at(0).toElement().elementsByTagNameNS(nsOnvifPtz, "PresetToken");
-	if (tokenNodes.isEmpty())
-		return;
-	completeCreate(tokenNodes.at(0).toElement().text().trimmed());
+	if (m_createInFlight) {
+		auto tokenNodes = nl.at(0).toElement().elementsByTagNameNS(nsOnvifPtz, "PresetToken");
+		if (!tokenNodes.isEmpty())
+			completeCreate(tokenNodes.at(0).toElement().text().trimmed());
+	}
+	/* What it has now says whether it kept the name it was given */
+	getPresets();
 }
 
 /* Rewrite the host portion of a camera-reported service XAddr to whatever

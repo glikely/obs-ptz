@@ -136,6 +136,8 @@ class OnvifHandler(BaseHTTPRequestHandler):
         action, op = parse_soap_action(body)
         print(f"[onvif] {self.path} -> {op}")
         response = self.dispatch(op, body)
+        counts = self.backend.state.onvif_request_counts
+        counts[op] = counts.get(op, 0) + 1
         if response is None:
             response = soap_fault(f"Unsupported operation: {op}")
             code = 500

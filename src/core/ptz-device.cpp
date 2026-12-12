@@ -1163,7 +1163,7 @@ void PTZDevice::persistState(obs_data_t *settings) const
 {
 	/* What the user added to a camera's preset, and what is needed to know a
 	 * camera that can't be asked has it: not what the camera itself has. The
-	 * name is kept even on a camera that keeps names, as many ignore it */
+	 * name is kept even on a camera that keeps names, for one that didn't */
 	CameraPresets camera = cameraPresets();
 	OBSDataArrayAutoRelease preset_array = obs_data_array_create();
 	for (const Preset &preset : m_presets) {
@@ -1171,6 +1171,8 @@ void PTZDevice::persistState(obs_data_t *settings) const
 		obs_data_set_string(data, "id", QT_TO_UTF8(preset.id));
 		if (!preset.name.isEmpty())
 			obs_data_set_string(data, "name", QT_TO_UTF8(preset.name));
+		if (preset.nameLocal)
+			obs_data_set_bool(data, "name_local", true);
 		if (!preset.thumbnail.isEmpty())
 			obs_data_set_string(data, "thumbnail", QT_TO_UTF8(preset.thumbnail));
 		if (!preset.onCamera()) {
@@ -1548,6 +1550,7 @@ int PTZDevice::presetIndex(const QString &id) const
  * saved ones it doesn't have are not kept */
 void PTZDevice::loadPresets(obs_data_array_t *saved, obs_data_array_t *order)
 {
+	CameraPresets camera = cameraPresets();
 	QList<Preset> loaded;
 	for (size_t i = 0; saved && i < obs_data_array_count(saved); i++) {
 		OBSDataAutoRelease item = obs_data_array_item(saved, i);
@@ -1568,6 +1571,7 @@ void PTZDevice::loadPresets(obs_data_array_t *saved, obs_data_array_t *order)
 		if (seen)
 			continue;
 		preset.name = QT_UTF8(obs_data_get_string(item, "name"));
+		preset.nameLocal = obs_data_get_bool(item, "name_local");
 		preset.thumbnail = QT_UTF8(obs_data_get_string(item, "thumbnail"));
 		if (!preset.onCamera()) {
 			OBSDataAutoRelease values = obs_data_get_obj(item, "values");
@@ -1590,8 +1594,10 @@ void PTZDevice::loadPresets(obs_data_array_t *saved, obs_data_array_t *order)
 					continue;
 				found = true;
 				preset.cameraName = name;
-				/* The camera's name only if the user's wasn't kept */
-				if (preset.name.isEmpty())
+				/* The camera's name, unless it didn't keep the one it was
+				 * given, or is yet to say whether it did */
+				bool local = preset.nameLocal || m_nameChecks.contains(id);
+				if (preset.name.isEmpty() || (camera.namesOnCamera && !local))
 					preset.name = name;
 			}
 			if (!found) {
@@ -1645,6 +1651,7 @@ void PTZDevice::setCameraPresets(const QList<QPair<QString, QString>> &presets)
 	QList<Preset> before = m_presets;
 	m_cameraPresets = presets;
 	m_cameraPresetsKnown = true;
+	checkNames(presets);
 
 	/* The saved ones are what is here already */
 	OBSDataAutoRelease persisted = obs_data_create();
@@ -1654,11 +1661,18 @@ void PTZDevice::setCameraPresets(const QList<QPair<QString, QString>> &presets)
 	loadPresets(saved, order);
 
 	bool changed = before.size() != m_presets.size();
-	for (int i = 0; !changed && i < before.size(); i++)
+	/* Whether a name was kept is saved, but nothing a listener sees */
+	bool checked = false;
+	for (int i = 0; !changed && i < before.size(); i++) {
 		changed = before.at(i).id != m_presets.at(i).id || before.at(i).name != m_presets.at(i).name ||
 			  before.at(i).cameraName != m_presets.at(i).cameraName;
-	if (!changed)
+		checked = checked || before.at(i).nameLocal != m_presets.at(i).nameLocal;
+	}
+	if (!changed) {
+		if (checked)
+			persist();
 		return;
+	}
 	for (const Preset &old : before)
 		if (presetIndex(old.id) < 0)
 			ptz_thumbnail_remove(old.thumbnail);
@@ -1667,6 +1681,26 @@ void PTZDevice::setCameraPresets(const QList<QPair<QString, QString>> &presets)
 	calldata_t cd = {};
 	signalDevice("ptz_preset_list_reset", &cd);
 	calldata_free(&cd);
+}
+
+/* Whether the camera kept each name it was sent: one it reports otherwise, as
+ * many ONVIF cameras do, which name a preset themselves, is kept by the device */
+void PTZDevice::checkNames(const QList<QPair<QString, QString>> &presets)
+{
+	for (auto it = m_nameChecks.cbegin(); it != m_nameChecks.cend(); ++it) {
+		int index = presetIndex(it.key());
+		if (index < 0)
+			continue;
+		for (const auto &[key, name] : presets) {
+			if (presetId(QStringLiteral("camera"), key) != it.key())
+				continue;
+			m_presets[index].nameLocal = name != it.value();
+			if (m_presets[index].nameLocal)
+				ptz_info("the camera did not keep the name of preset %s, which is kept by the device",
+					 QT_TO_UTF8(it.key()));
+		}
+	}
+	m_nameChecks.clear();
 }
 
 /* Each of the preset signals takes a copy of the list first, so that a listener
@@ -1928,8 +1962,11 @@ void PTZDevice::cameraPresetCreated(const QString &request, const QString &key)
 		Preset preset;
 		preset.id = id;
 		preset.name = name;
-		if (camera.namesOnCamera)
+		if (camera.namesOnCamera) {
 			preset.cameraName = name;
+			if (!name.isEmpty())
+				m_nameChecks.insert(id, name);
+		}
 		m_presets.append(preset);
 		m_order << id;
 		index = m_presets.size() - 1;
@@ -2032,6 +2069,10 @@ void PTZDevice::updatePreset(const QString &id, obs_data_t *changes)
 		if (m_presets.at(index).onCamera() && cameraPresets().namesOnCamera) {
 			cameraPresetRename(presetKey(id), name);
 			m_presets[index].cameraName = name;
+			if (name.isEmpty())
+				m_nameChecks.remove(id);
+			else
+				m_nameChecks.insert(id, name);
 			for (auto &entry : m_cameraPresets)
 				if (entry.first == presetKey(id))
 					entry.second = name;

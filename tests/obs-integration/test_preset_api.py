@@ -295,15 +295,40 @@ def test_an_onvif_camera_preset_has_its_token_in_its_id(obs_world, made):
     assert preset["camera_name"] == "Wide shot"
 
 
+def get_presets_count(world):
+    return world.state()["onvif_request_counts"].get("GetPresets", 0)
+
+
+def name_checked(world, before):
+    """Waits for the list the device reads after sending a name, which says
+    whether the camera kept it, and for the device to have read it"""
+    world.wait_for(lambda: get_presets_count(world) > before)
+    time.sleep(0.5)
+
+
+def set_preset_behind_its_back(ptzsim_process, token, name):
+    """The camera's preset `token` named `name`, by something other than the plugin"""
+    envelope = (
+        '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body>'
+        '<tptz:SetPreset xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl">'
+        f"<tptz:ProfileToken>profile_1</tptz:ProfileToken><tptz:PresetName>{name}</tptz:PresetName>"
+        f"<tptz:PresetToken>{token}</tptz:PresetToken>"
+        "</tptz:SetPreset></s:Body></s:Envelope>")
+    request = urllib.request.Request(f"http://127.0.0.1:{ptzsim_process['ports']['onvif_http']}/onvif/ptz_service",
+                                     data=envelope.encode(), headers={"Content-Type": "application/soap+xml"})
+    urllib.request.urlopen(request, timeout=5).read()
+
+
 def test_an_onvif_camera_that_ignores_the_name_keeps_the_users(obs_world, made):
     """A refresh reads the saved presets back as a restart does: the user's name
     is kept, not replaced by the one the camera made up"""
     device = obs_world.device_names["onvif"]
     presets = made("onvif")
+    before = get_presets_count(obs_world)
     obs_world.set_onvif_ignore_preset_names(True)
     try:
         preset_id = presets.create("Center", store="camera")
-        presets.update(preset_id, name="Center again")
+        name_checked(obs_world, before)
     finally:
         obs_world.set_onvif_ignore_preset_names(False)
     token = preset_id.partition(":")[2]
@@ -313,8 +338,46 @@ def test_an_onvif_camera_that_ignores_the_name_keeps_the_users(obs_world, made):
     presets.call("ptz_preset_refresh")
 
     obs_world.wait_for(lambda: presets_by_id(obs_world, device)[preset_id]["camera_name"] == token)
-    preset = presets_by_id(obs_world, device)[preset_id]
-    assert preset["name"] == "Center again"
+    assert presets_by_id(obs_world, device)[preset_id]["name"] == "Center"
+
+
+def test_an_onvif_camera_that_keeps_the_name_shows_its_own(obs_world, made, ptzsim_process):
+    """Once the camera is seen to keep the name, a name changed on the camera shows"""
+    device = obs_world.device_names["onvif"]
+    presets = made("onvif")
+    before = get_presets_count(obs_world)
+    preset_id = presets.create("Kept", store="camera")
+    name_checked(obs_world, before)
+    token = preset_id.partition(":")[2]
+
+    set_preset_behind_its_back(ptzsim_process, token, "Renamed on the camera")
+    presets.call("ptz_preset_refresh")
+
+    obs_world.wait_for(lambda: presets_by_id(obs_world, device)[preset_id]["name"] == "Renamed on the camera")
+
+
+def test_an_onvif_name_the_camera_ignores_on_a_rename_is_kept(obs_world, made, ptzsim_process):
+    """A name the camera kept, then one it didn't: the second is kept by the device"""
+    device = obs_world.device_names["onvif"]
+    presets = made("onvif")
+    before = get_presets_count(obs_world)
+    preset_id = presets.create("Kept", store="camera")
+    name_checked(obs_world, before)
+    token = preset_id.partition(":")[2]
+
+    before = get_presets_count(obs_world)
+    obs_world.set_onvif_ignore_preset_names(True)
+    try:
+        presets.update(preset_id, name="Not kept")
+        name_checked(obs_world, before)
+    finally:
+        obs_world.set_onvif_ignore_preset_names(False)
+    assert obs_world.state()["presets"][token]["name"] == token
+
+    presets.call("ptz_preset_refresh")
+
+    obs_world.wait_for(lambda: presets_by_id(obs_world, device)[preset_id]["camera_name"] == token)
+    assert presets_by_id(obs_world, device)[preset_id]["name"] == "Not kept"
 
 
 @pytest.mark.parametrize("backend", ["visca-tcp", "onvif"])
