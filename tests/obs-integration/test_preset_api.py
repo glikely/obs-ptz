@@ -295,6 +295,28 @@ def test_an_onvif_camera_preset_has_its_token_in_its_id(obs_world, made):
     assert preset["camera_name"] == "Wide shot"
 
 
+def test_an_onvif_camera_that_ignores_the_name_keeps_the_users(obs_world, made):
+    """A refresh reads the saved presets back as a restart does: the user's name
+    is kept, not replaced by the one the camera made up"""
+    device = obs_world.device_names["onvif"]
+    presets = made("onvif")
+    obs_world.set_onvif_ignore_preset_names(True)
+    try:
+        preset_id = presets.create("Center", store="camera")
+        presets.update(preset_id, name="Center again")
+    finally:
+        obs_world.set_onvif_ignore_preset_names(False)
+    token = preset_id.partition(":")[2]
+    # the camera named it itself
+    assert obs_world.state()["presets"][token]["name"] == token
+
+    presets.call("ptz_preset_refresh")
+
+    obs_world.wait_for(lambda: presets_by_id(obs_world, device)[preset_id]["camera_name"] == token)
+    preset = presets_by_id(obs_world, device)[preset_id]
+    assert preset["name"] == "Center again"
+
+
 @pytest.mark.parametrize("backend", ["visca-tcp", "onvif"])
 def test_a_camera_preset_is_recalled_and_deleted_on_the_camera(obs_world, made, backend):
     device = obs_world.device_names[backend]

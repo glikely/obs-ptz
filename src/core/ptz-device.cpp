@@ -1162,13 +1162,14 @@ static size_t dataCount(obs_data_t *data)
 void PTZDevice::persistState(obs_data_t *settings) const
 {
 	/* What the user added to a camera's preset, and what is needed to know a
-	 * camera that can't be asked has it: not what the camera itself has */
+	 * camera that can't be asked has it: not what the camera itself has. The
+	 * name is kept even on a camera that keeps names, as many ignore it */
 	CameraPresets camera = cameraPresets();
 	OBSDataArrayAutoRelease preset_array = obs_data_array_create();
 	for (const Preset &preset : m_presets) {
 		OBSDataAutoRelease data = obs_data_create();
 		obs_data_set_string(data, "id", QT_TO_UTF8(preset.id));
-		if ((!preset.onCamera() || !camera.namesOnCamera) && !preset.name.isEmpty())
+		if (!preset.name.isEmpty())
 			obs_data_set_string(data, "name", QT_TO_UTF8(preset.name));
 		if (!preset.thumbnail.isEmpty())
 			obs_data_set_string(data, "thumbnail", QT_TO_UTF8(preset.thumbnail));
@@ -1547,7 +1548,6 @@ int PTZDevice::presetIndex(const QString &id) const
  * saved ones it doesn't have are not kept */
 void PTZDevice::loadPresets(obs_data_array_t *saved, obs_data_array_t *order)
 {
-	CameraPresets camera = cameraPresets();
 	QList<Preset> loaded;
 	for (size_t i = 0; saved && i < obs_data_array_count(saved); i++) {
 		OBSDataAutoRelease item = obs_data_array_item(saved, i);
@@ -1590,7 +1590,8 @@ void PTZDevice::loadPresets(obs_data_array_t *saved, obs_data_array_t *order)
 					continue;
 				found = true;
 				preset.cameraName = name;
-				if (camera.namesOnCamera)
+				/* The camera's name only if the user's wasn't kept */
+				if (preset.name.isEmpty())
 					preset.name = name;
 			}
 			if (!found) {

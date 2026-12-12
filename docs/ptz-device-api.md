@@ -987,8 +987,9 @@ A camera can't change it, and a preset it adds goes last.
 It is kept in the device's settings.
 What the camera keeps of a preset, whether it has one and where it goes, is
 read from the camera and not saved.
-What the user adds to it, a name the camera can't keep and a thumbnail, is kept
-by the device, by `id`.
+What the user adds to it, a name and a thumbnail, is kept by the device, by
+`id`, even on a camera that keeps names, since not every one that says it does
+keeps them.
 
 A local preset saves every value the device can, whenever it is saved: the
 `value_keys` of `ptz_preset_get_list`, which are these, and of which a camera
