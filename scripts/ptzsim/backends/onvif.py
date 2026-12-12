@@ -285,6 +285,8 @@ class OnvifHandler(BaseHTTPRequestHandler):
         if op == "SetPreset":
             token = first_text(body, "PresetToken") or ""
             name = first_text(body, "PresetName") or ""
+            if state.onvif_ignore_preset_names:
+                name = ""
             new_token = state.set_preset(token, name)
             return soap_envelope(
                 f"<tptz:SetPresetResponse><tptz:PresetToken>{new_token}</tptz:PresetToken>"

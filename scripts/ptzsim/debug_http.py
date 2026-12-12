@@ -7,7 +7,8 @@ to /move_time changes how long the camera's moves take, for a test of what
 happens while one is under way, one to /visca_udp/hold_next_inquiry has a
 camera with --visca-udp-sony-quirks answer its next inquiry late, and one to
 /serial/release lets the emulated serial ports be opened again by a program
-after one that never closed them (see EmulatedSerialPort.release()).
+after one that never closed them (see EmulatedSerialPort.release()), and one
+to /onvif/ignore_preset_names has ONVIF SetPreset ignore the name it is given.
 """
 
 import json
@@ -66,6 +67,18 @@ class DebugHandler(BaseHTTPRequestHandler):
             try:
                 body = json.loads(self.rfile.read(length))
                 self.state.visca_ignore[body["inquiry"]] = time.monotonic() + float(body["seconds"])
+            except (ValueError, KeyError, TypeError):
+                self.send_response(400)
+                self.end_headers()
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path == "/onvif/ignore_preset_names":
+            # {"ignore": bool}: SetPreset ignores the PresetName from now on
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                self.state.onvif_ignore_preset_names = bool(json.loads(self.rfile.read(length))["ignore"])
             except (ValueError, KeyError, TypeError):
                 self.send_response(400)
                 self.end_headers()
