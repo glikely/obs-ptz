@@ -40,7 +40,7 @@ static QString GENERIC_MAPPINGS;
 #ifdef SDL_SUPPORTED
 #   if defined Q_OS_WIN
 #      define GENERIC_MAPPINGS_PATH ":/QJoysticks/SDL/GenericMappings/Windows.txt"
-#   elif defined Q_OS_MAC
+#   elif defined Q_OS_MACOS
 #      define GENERIC_MAPPINGS_PATH ":/QJoysticks/SDL/GenericMappings/OSX.txt"
 #   elif defined Q_OS_LINUX && !defined Q_OS_ANDROID
 #      define GENERIC_MAPPINGS_PATH ":/QJoysticks/SDL/GenericMappings/Linux.txt"
