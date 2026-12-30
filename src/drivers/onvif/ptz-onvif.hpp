@@ -19,6 +19,7 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <QList>
+#include <QPointer>
 #include <QSet>
 
 class MediaProfile {
@@ -61,7 +62,7 @@ private:
 	// SOAP/XML helpers
 	void writeHeader(QXmlStreamWriter &s, const QString action);
 
-	void sendRequest(QString host, QString req);
+	QNetworkReply *sendRequest(QString host, QString req);
 	void getSystemDateAndTime();
 	void getCapabilities();
 	void getProfiles();
@@ -77,6 +78,7 @@ private:
 	void ensureCapabilitiesRequested();
 
 	QTimer m_statusTimer;
+	QPointer<QNetworkReply> m_initReply;
 	/* Read the position again shortly, once a move has had time to start
 	 * and again to finish, rather than at the timer's slow pace */
 	void pollStatusSoon();
