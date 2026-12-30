@@ -14,14 +14,14 @@
 #include <QRegularExpression>
 #include <QTimeZone>
 
-void PTZOnvif::sendRequest(QString url, QString req)
+QNetworkReply *PTZOnvif::sendRequest(QString url, QString req)
 {
 	if (url.isEmpty()) {
 		/* Happens when an operation fires before GetCapabilities has
 		 * populated the per-service XAddrs (e.g. the camera was added
 		 * with an unreachable host). Quietly drop instead of letting
 		 * Qt spam "Protocol \"\" is unknown" once per command. */
-		return;
+		return nullptr;
 	}
 	QNetworkRequest request(url);
 	request.setHeader(QNetworkRequest::ContentTypeHeader, "application/soap+xml; charset=utf-8");
@@ -33,7 +33,7 @@ void PTZOnvif::sendRequest(QString url, QString req)
 	 * Digest, authRequired() supplies it on demand. Sending a Basic
 	 * Authorization header unconditionally caused some firmwares to
 	 * reject the request as ambiguous. */
-	m_networkManager.post(request, req.toUtf8());
+	return m_networkManager.post(request, req.toUtf8());
 }
 
 void PTZOnvif::authRequired(QNetworkReply *, QAuthenticator *authenticator)
@@ -686,7 +686,7 @@ void PTZOnvif::getSystemDateAndTime()
 	s.writeEndElement(); // Body
 	s.writeEndElement(); // Envelope
 	s.writeEndDocument();
-	sendRequest(hostformat.arg(effectiveHost()).arg(port), msg);
+	m_initReply = sendRequest(hostformat.arg(effectiveHost()).arg(port), msg);
 }
 
 void PTZOnvif::getCapabilities()
@@ -704,7 +704,7 @@ void PTZOnvif::getCapabilities()
 	s.writeEndElement(); // Body
 	s.writeEndElement(); // Envelope
 	s.writeEndDocument();
-	sendRequest(hostformat.arg(effectiveHost()).arg(port), msg);
+	m_initReply = sendRequest(hostformat.arg(effectiveHost()).arg(port), msg);
 }
 
 void PTZOnvif::ensureCapabilitiesRequested()
@@ -727,7 +727,7 @@ void PTZOnvif::getProfiles()
 	s.writeEndElement(); // Body
 	s.writeEndElement(); // Envelope
 	s.writeEndDocument();
-	sendRequest(m_mediaXAddr, msg);
+	m_initReply = sendRequest(m_mediaXAddr, msg);
 }
 
 void PTZOnvif::requestFinished(QNetworkReply *reply)
@@ -773,9 +773,9 @@ PTZOnvif::PTZOnvif(OBSData config, obs_source_t *source) : PTZDevice(config, sou
 		 * we've already passed the initial connect, retry from
 		 * GetSystemDateAndTime so a rebooted camera that may have
 		 * changed profile tokens / service URLs re-initializes cleanly. */
-		if (isConnected()) {
+		if (isConnected() && !m_PTZAddress.isEmpty() && !m_selectedMedia.token.isEmpty()) {
 			getStatus();
-		} else if (m_consecutiveFailures >= 3) {
+		} else if (!m_initReply) {
 			m_capabilitiesRequested = false;
 			m_timeOffsetSecs = 0;
 			getSystemDateAndTime();
